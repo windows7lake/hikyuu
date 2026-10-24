@@ -119,7 +119,14 @@ class UsePytdxImportToH5Thread(QThread):
 
         self.logger.info('搜索通达信服务器')
         self.send_message(['INFO', QCoreApplication.translate("ImportProgress", '搜索通达信服务器')])
-        self.hosts = search_best_tdx()
+        try:
+            self.hosts = search_best_tdx()
+        except Exception as e:
+            # search_best_tdx 内部并发探测可能超时(TimeoutError)等,
+            # 此处兜底为"未找到服务器", 由下方统一处理, 避免把异常直接抛给 run()
+            self.logger.warn('搜索通达信服务器时发生异常: {}'.format(e))
+            self.send_message(['INFO', QCoreApplication.translate("ImportProgress", '搜索通达信服务器时发生异常: {}'.format(e))])
+            self.hosts = []
         if not self.hosts:
             self.logger.warn('无法连接通达信行情服务器！请检查网络设置！')
             self.send_message(['INFO', QCoreApplication.translate("ImportProgress", '无法连接通达信行情服务器！请检查网络设置！')])
@@ -248,6 +255,18 @@ class UsePytdxImportToH5Thread(QThread):
     def run(self):
         try:
             self.init_task()
+            if not self.hosts:
+                # init_task 在 search_best_tdx() 返回空时会提前返回, 此时 self.hosts 为空。
+                # 若不在此拦截, _run() 会在 self.hosts[0] 处抛出 IndexError, 掩盖真实原因。
+                msg = ('未能找到可用的通达信行情服务器，已终止导入。'
+                       '可能原因：1) 本地网络无法连通行情服务器；'
+                       '2) 服务器拒绝了本机 IP 的数据请求（协议错误码 800，'
+                       'pytdx 直连 7709 端口的服务器可能已限制本机访问），'
+                       '可等待数小时后重试，或改用本地通达信数据/QMT/其他数据源；'
+                       '3) 可在 ~/.hikyuu/hosts.py 中配置已知可用的服务器列表。')
+                self.logger.warn(msg)
+                self.send_message(['THREAD', 'FAILURE', QCoreApplication.translate("ImportProgress", msg)])
+                return
             self._run()
         except Exception as e:
             self.logger.error(str(e))
