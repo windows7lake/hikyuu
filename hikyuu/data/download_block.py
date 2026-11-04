@@ -8,7 +8,14 @@ from hikyuu.data.common import modifiy_code
 from hikyuu.util import *
 from hikyuu.fetcher.stock.zh_block_em import *
 import os
+import socket
 from datetime import datetime
+
+# akshare 的 index_stock_info / index_stock_cons / index_stock_cons_csindex
+# 内部 requests.get 均未传 timeout，对端不响应时会无限挂起，
+# 直到 @timeout 强杀整个下载线程（表现为 600 秒 TimeoutError）。
+# 这里设置全局 socket 超时作为兜底，requests/urllib3 在未指定 timeout 时会继承该值。
+socket.setdefaulttimeout(15)
 
 
 def sanitize_filename(filename: str) -> str:
@@ -246,7 +253,7 @@ def down_em_all_dybk_info():
 
 
 @hku_catch(trace=False)
-@timeout(60*10)
+@timeout(60*60)
 def download_all_zsbk_info():
     """获取所有指数成分股列表"""
     save_path = f'{_BLOCK_SAVE_PATH}/指数板块'
@@ -295,7 +302,9 @@ def download_all_zsbk_info():
 
         market_block_code = f'SH{blk_code}' if blk_code.startswith('0') else f'SZ{blk_code}'
         filename = f"{save_path}/{market_block_code}_{blk_name}.txt"
-        if not is_file_can_download(filename, 10 * 24 * 60 * 60):
+        # 与概念板块保持一致用 30 天缓存；10 天会导致大批指数每 10 天集体过期，
+        # 单次任务量(数百个 x 1~3 秒限速)必然超过 @timeout 上限。
+        if not is_file_can_download(filename, 30 * 24 * 60 * 60):
             continue
 
         try:
