@@ -182,6 +182,14 @@ def get_lastdatetime(connect, tablename):
     return None if tmp == 0 else from_ch_timestamp(tmp)
 
 
+@hku_catch(ret=None)
+def get_firstdatetime(connect, tablename):
+    """获取表内最早一条记录的日期，无数据返回 None（用于判断是否需要回补更早历史）"""
+    tmp = connect.command("select toUInt32(min(date)) from {} where market='{}' and code='{}'".format(
+        tablename[0], tablename[1], tablename[2]))
+    return None if tmp == 0 else from_ch_timestamp(tmp)
+
+
 def get_last_krecord(connect, tablename):
     """获取最后一条K线记录
     返回：(date, open, high, low, close, amount, volume)

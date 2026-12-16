@@ -526,10 +526,31 @@ class MyMainWindow(tk.Tk, Ui_MainWindow):
         self.min5_start_dateEdit.setDate(today - datetime.timedelta(90))
         self.min_start_dateEdit.setMinimumDate(datetime.date(1990, 12, 19))
         self.min5_start_dateEdit.setMinimumDate(datetime.date(1990, 12, 19))
-        self.trans_start_dateEdit.setDate(today - datetime.timedelta(7))
-        self.time_start_dateEdit.setDate(today - datetime.timedelta(7))
-        self.trans_start_dateEdit.setMinimumDate(today - datetime.timedelta(90))
-        self.time_start_dateEdit.setMinimumDate(today - datetime.timedelta(300))
+        # 分笔/分时起始日期：不再限制为最近 90/300 天，放开到与日线相同的下限。
+        # 实际能下到多早取决于所连 TDX 行情服务器的保留期，服务器无数据时返回空会自动跳过。
+        # 注意：必须先 setMinimumDate 再 setDate，否则更早的日期会被旧下限截断。
+        self.trans_start_dateEdit.setMinimumDate(datetime.date(1990, 12, 19))
+        self.time_start_dateEdit.setMinimumDate(datetime.date(1990, 12, 19))
+
+        def _get_saved_date(option, default_date):
+            """回填已保存的起始日期，避免每次启动都被重置"""
+            val = import_config.get('ktype', option, fallback=None)
+            if not val:
+                return default_date
+            try:
+                return datetime.datetime.strptime(val, '%Y-%m-%d').date()
+            except Exception:
+                return default_date
+
+        self.trans_start_dateEdit.setDate(_get_saved_date('trans_start_date', today - datetime.timedelta(7)))
+        self.time_start_dateEdit.setDate(_get_saved_date('time_start_date', today - datetime.timedelta(7)))
+        # 截止日期：不填/取今天表示下载到最新交易日
+        self.day_end_dateEdit.setMinimumDate(datetime.date(1990, 12, 19))
+        self.min5_end_dateEdit.setMinimumDate(datetime.date(1990, 12, 19))
+        self.min_end_dateEdit.setMinimumDate(datetime.date(1990, 12, 19))
+        self.day_end_dateEdit.setDate(_get_saved_date('day_end_date', today))
+        self.min5_end_dateEdit.setDate(_get_saved_date('min5_end_date', today))
+        self.min_end_dateEdit.setDate(_get_saved_date('min_end_date', today))
         self.collect_status_label.setText(tr("已停止"))
 
         # 初始化导入行情数据类型配置
@@ -705,7 +726,10 @@ class MyMainWindow(tk.Tk, Ui_MainWindow):
             'min_start_date': self.min_start_dateEdit.date().strftime('%Y-%m-%d'),
             'min5_start_date': self.min5_start_dateEdit.date().strftime('%Y-%m-%d'),
             'trans_start_date': self.trans_start_dateEdit.date().strftime('%Y-%m-%d'),
-            'time_start_date': self.time_start_dateEdit.date().strftime('%Y-%m-%d')
+            'time_start_date': self.time_start_dateEdit.date().strftime('%Y-%m-%d'),
+            'day_end_date': self.day_end_dateEdit.date().strftime('%Y-%m-%d'),
+            'min5_end_date': self.min5_end_dateEdit.date().strftime('%Y-%m-%d'),
+            'min_end_date': self.min_end_dateEdit.date().strftime('%Y-%m-%d')
         }
         import_config['weight'] = {
             'enable': self.import_weight_checkBox.isChecked(),
@@ -719,7 +743,8 @@ class MyMainWindow(tk.Tk, Ui_MainWindow):
         import_config['tdx'] = {'enable': self.tdx_radioButton.isChecked(), 'dir': self.tdx_dir_lineEdit.text()}
         import_config['pytdx'] = {
             'enable': self.pytdx_radioButton.isChecked(),
-            'use_tdx_number': self.use_tdx_number_spinBox.value()
+            'use_tdx_number': self.use_tdx_number_spinBox.value(),
+            'time_workers': import_config.getint('pytdx', 'time_workers', fallback=10)
         }
         import_config['hdf5'] = {
             'enable': self.enable_hdf55_radioButton.isChecked(),

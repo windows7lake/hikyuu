@@ -225,6 +225,22 @@ class Ui_MainWindow:
         self.time_start_dateEdit = DateEdit(date_grid)
         self.time_start_dateEdit.grid(row=2, column=1, sticky='w', padx=(4, 24))
 
+        # 结束日期（留空/今天表示下载到最新交易日）
+        self.label_day_end = self._label(date_grid, '日线截止日期：')
+        self.label_day_end.grid(row=3, column=0, sticky='w', pady=2)
+        self.day_end_dateEdit = DateEdit(date_grid)
+        self.day_end_dateEdit.grid(row=3, column=1, sticky='w', padx=(4, 24))
+
+        self.label_min5_end = self._label(date_grid, '5分钟线截止日期：')
+        self.label_min5_end.grid(row=3, column=2, sticky='w', pady=2)
+        self.min5_end_dateEdit = DateEdit(date_grid)
+        self.min5_end_dateEdit.grid(row=3, column=3, sticky='w', padx=(4, 0))
+
+        self.label_min_end = self._label(date_grid, '1分钟线截止日期：')
+        self.label_min_end.grid(row=4, column=0, sticky='w', pady=2)
+        self.min_end_dateEdit = DateEdit(date_grid)
+        self.min_end_dateEdit.grid(row=4, column=1, sticky='w', padx=(4, 24))
+
     def _build_storage_page(self):
         page = self._page('存储设置')
         page.columnconfigure(0, weight=1)

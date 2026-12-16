@@ -125,8 +125,18 @@ class UsePytdxImportToH5Thread(HkuThread):
 
         self.logger.info('搜索通达信服务器')
         self.send_message(['INFO', tr('搜索通达信服务器')])
-        self.hosts = search_best_tdx()
-        hku_check(self.hosts, tr('无法连接通达信行情服务器！请检查网络设置！'))
+        try:
+            self.hosts = search_best_tdx()
+        except Exception as e:
+            # search_best_tdx 内部并发探测可能超时(TimeoutError)等,
+            # 此处兜底为"未找到服务器", 由下方统一处理, 避免把异常直接抛给 run()
+            self.logger.warn('搜索通达信服务器时发生异常: {}'.format(e))
+            self.send_message(['INFO', tr('搜索通达信服务器时发生异常: {}'.format(e))])
+            self.hosts = []
+        if not self.hosts:
+            self.logger.warn('无法连接通达信行情服务器！请检查网络设置！')
+            self.send_message(['INFO', tr('无法连接通达信行情服务器！请检查网络设置！')])
+            return
 
         if task_count == 0:
             self.send_message(['INFO', tr('未选择需要导入的行情数据！')])
@@ -149,9 +159,15 @@ class UsePytdxImportToH5Thread(HkuThread):
         cur_host = 0
 
         # 以下按数据量从大到小依次使用速度从高到低的TDX服务器
+        today = datetime.date.today()
         if self.config.getboolean('ktype', 'min5', fallback=False):
             start_date = datetime.datetime.strptime(
                 config['ktype']['min5_start_date'], '%Y-%m-%d').date()
+            end_date = datetime.datetime.strptime(
+                config['ktype'].get('min5_end_date', today.strftime('%Y-%m-%d')),
+                '%Y-%m-%d').date()
+            end_datetime = (end_date.year * 100000000 + end_date.month * 1000000 +
+                            end_date.day * 10000 + 1500) if end_date < today else 999912319999
             for market in g_market_list:
                 self.tasks.append(
                     ImportPytdxToH5(
@@ -160,12 +176,17 @@ class UsePytdxImportToH5Thread(HkuThread):
                         use_hosts[cur_host][1], dest_dir,
                         start_date.year * 100000000 +
                         start_date.month * 1000000 + start_date.day * 10000,
-                        use_hosts[cur_host][2]))
+                        end_datetime, use_hosts[cur_host][2]))
                 cur_host += 1
 
         if self.config.getboolean('ktype', 'day', fallback=False):
             start_date = datetime.datetime.strptime(
                 config['ktype']['day_start_date'], '%Y-%m-%d').date()
+            end_date = datetime.datetime.strptime(
+                config['ktype'].get('day_end_date', today.strftime('%Y-%m-%d')),
+                '%Y-%m-%d').date()
+            end_datetime = (end_date.year * 100000000 + end_date.month * 1000000 +
+                            end_date.day * 10000) if end_date < today else 999912319999
             for market in g_market_list:
                 self.tasks.append(
                     ImportPytdxToH5(
@@ -174,7 +195,7 @@ class UsePytdxImportToH5Thread(HkuThread):
                         use_hosts[cur_host][1], dest_dir,
                         start_date.year * 100000000 +
                         start_date.month * 1000000 + start_date.day * 10000,
-                        use_hosts[cur_host][2]))
+                        end_datetime, use_hosts[cur_host][2]))
                 cur_host += 1
 
         if self.config.getboolean('ktype', 'trans', fallback=False):
@@ -194,6 +215,11 @@ class UsePytdxImportToH5Thread(HkuThread):
         if self.config.getboolean('ktype', 'min', fallback=False):
             start_date = datetime.datetime.strptime(
                 config['ktype']['min_start_date'], '%Y-%m-%d').date()
+            end_date = datetime.datetime.strptime(
+                config['ktype'].get('min_end_date', today.strftime('%Y-%m-%d')),
+                '%Y-%m-%d').date()
+            end_datetime = (end_date.year * 100000000 + end_date.month * 1000000 +
+                            end_date.day * 10000 + 1500) if end_date < today else 999912319999
             for market in g_market_list:
                 self.tasks.append(
                     ImportPytdxToH5(
@@ -202,7 +228,7 @@ class UsePytdxImportToH5Thread(HkuThread):
                         use_hosts[cur_host][1], dest_dir,
                         start_date.year * 100000000 +
                         start_date.month * 1000000 + start_date.day * 10000,
-                        use_hosts[cur_host][2]))
+                        end_datetime, use_hosts[cur_host][2]))
                 cur_host += 1
 
         if self.config.getboolean('ktype', 'time', fallback=False):
@@ -215,8 +241,7 @@ class UsePytdxImportToH5Thread(HkuThread):
                     ImportPytdxTimeToH5(self.log_queue, self.queue,
                                         self.config, market,
                                         self.quotations,
-                                        use_hosts[cur_host][0],
-                                        use_hosts[cur_host][1], dest_dir,
+                                        use_hosts, dest_dir,
                                         time_max_days, use_hosts[cur_host][2]))
                 cur_host += 1
 
@@ -236,6 +261,18 @@ class UsePytdxImportToH5Thread(HkuThread):
     def run(self):
         try:
             self.init_task()
+            if not self.hosts:
+                # init_task 在 search_best_tdx() 返回空时会提前返回, 此时 self.hosts 为空。
+                # 若不在此拦截, _run() 会在 self.hosts[0] 处抛出 IndexError, 掩盖真实原因。
+                msg = ('未能找到可用的通达信行情服务器，已终止导入。'
+                       '可能原因：1) 本地网络无法连通行情服务器；'
+                       '2) 服务器拒绝了本机 IP 的数据请求（协议错误码 800，'
+                       'pytdx 直连 7709 端口的服务器可能已限制本机访问），'
+                       '可等待数小时后重试，或改用本地通达信数据/QMT/其他数据源；'
+                       '3) 可在 ~/.hikyuu/hosts.py 中配置已知可用的服务器列表。')
+                self.logger.warn(msg)
+                self.send_message(['THREAD', 'FAILURE', tr(msg)])
+                return
             self._run()
         except Exception as e:
             self.logger.error(str(e))
